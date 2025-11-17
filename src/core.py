@@ -3,44 +3,75 @@ Core functionality for the YouTube Downloader project.
 This module contains the main download task logic and status management.
 """
 
-import threading
-import signal
-from pathlib import Path
+import asyncio
 import os
+import signal
 import subprocess
+import threading
 
+from src.services.sync import (UpdateErrorEvent, UpdateProgressEvent,
+                               UpdateStatusEvent, sync_queue)
+
+from .models import TEMP_DIR, TaskStatus
 from .utils import extract_percent, get_logger
-from .models import downloads_db, TEMP_DIR
+
 
 class VideoDownloader:
-    def __init__(self, task_id: str, url: str):
-        self.task_id = task_id
-        self.url = url
+    def __init__(self, task_id: str, url: str, loop: asyncio.AbstractEventLoop):
+        self.task_id: str = task_id
+        self.url: str = url
+        self.loop: asyncio.AbstractEventLoop = loop
         self.logger = get_logger()
         self.process: subprocess.Popen[str] | None = None
         self._cancellation_requested = threading.Event()
 
         self.logger.info(f"Initialized download task for URL: {url}")
 
-    def _update_download_status(self, percent: float | None):
-        if self.task_id in downloads_db:
-            if percent: downloads_db[self.task_id].progress = percent
+    def _emit_progress(self, percent: float | None):
+        if percent:
+            _ = asyncio.run_coroutine_threadsafe(
+                sync_queue.put(UpdateProgressEvent(
+                    task_id=self.task_id,
+                    progress=percent
+                )),
+                self.loop
+            )
+
+    def _emit_status(self, status: TaskStatus):
+        _ = asyncio.run_coroutine_threadsafe(
+            sync_queue.put(UpdateStatusEvent(
+                task_id=self.task_id,
+                status=status
+            )),
+            self.loop
+        )
+
+    def _emit_error(self, error: str):
+        _ = asyncio.run_coroutine_threadsafe(
+            sync_queue.put(UpdateErrorEvent(
+                task_id=self.task_id,
+                error=error
+            )),
+            self.loop
+        )
 
     def _monitor_download(self, process: subprocess.Popen[str]):
-        for line in process.stdout:
+        if (stdout := process.stdout) is None:
+            return
+
+        for line in stdout:
             if self._cancellation_requested.is_set():
                 self.logger.info(f"Cancellation detected for task {self.task_id}")
                 break
 
             line = line.strip()
             percent = extract_percent(line)
-            self._update_download_status(percent)
+            self._emit_progress(percent)
             self.logger.info(line)
 
     def download(self, filename: str) -> bool:
         self.logger.info("Starting download process...")
 
-        # Ensure temp directory exists
         TEMP_DIR.mkdir(parents=True, exist_ok=True)
 
         cmd = [
@@ -65,17 +96,20 @@ class VideoDownloader:
 
         if self._cancellation_requested.is_set():
             self.logger.info(f"Download cancelled for task {self.task_id}")
+            self._emit_status(TaskStatus.CANCELLED)
             return False
+
         elif return_code == 0:
             self.logger.info(f"Download completed successfully for task {self.task_id}")
-            self._update_download_status(100.0)
+            self._emit_status(TaskStatus.COMPLETED)
+            self._emit_progress(100.0)
             return True
-        else:
-            # 讀取錯誤信息
-            error_output = ""
-            if self.process.stderr:
-                error_output = self.process.stderr.read()
 
+        else:
+            error_output = ""
+            if (stderr := self.process.stderr) is not None:
+                error_output = stderr.read()
+            self._emit_status(TaskStatus.FAILED)
             self.logger.error(f"Download failed for task {self.task_id} (return code {return_code}): {error_output}")
             return False
 

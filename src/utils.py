@@ -3,21 +3,25 @@ Utility functions and classes for the YouTube Downloader project.
 This module contains utility classes and functions used throughout the project.
 """
 
-import subprocess
-import re
 import logging
+import re
+import subprocess
+from typing import Any, Dict, Optional
 
 from pydantic import HttpUrl
-from typing import Optional, Dict, Any
 
 from .models import VideoInfo
 
 
 class MyLogger:
-    """Custom logger for yt-dlp."""
+    """Custom logger for yt-dlp.
 
-    def __init__(self, name: str = "yt-dlp"):
-        self.logger = logging.getLogger(name)
+    A wrapper around Python's built-in logging.Logger that provides
+    a simplified interface for logging operations.
+    """
+
+    def __init__(self, name: str = "yt-dlp") -> None:
+        self.logger: logging.Logger = logging.getLogger(name)
         self.logger.setLevel(logging.INFO)
 
         if not self.logger.handlers:
@@ -35,23 +39,24 @@ class MyLogger:
 
             self.logger.propagate = False
 
-    def info(self, msg: str):
+    def info(self, msg: str) -> None:
         self.logger.info(msg)
 
-    def debug(self, msg: str):
+    def debug(self, msg: str) -> None:
         self.logger.debug(msg)
 
-    def warning(self, msg: str):
+    def warning(self, msg: str) -> None:
         self.logger.warning(msg)
 
-    def error(self, msg: str):
+    def error(self, msg: str) -> None:
         self.logger.error(msg)
 
 
 logger = MyLogger()
 
 
-def get_logger():
+def get_logger() -> MyLogger:
+    """Return the singleton logger instance."""
     return logger
 
 
