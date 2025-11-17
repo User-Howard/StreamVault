@@ -1,28 +1,26 @@
 from enum import Enum
 from pathlib import Path
+from typing import Optional
 
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel
+
+DOWNLOADS_DIR = Path("downloads")
+TEMP_DIR = Path("tmp/downloads")
 
 
-
-class TaskStatus(Enum):
+class TaskStatus(str, Enum):
     PENDING = "pending"
     DOWNLOADING = "downloading"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
-class TaskInfo(BaseModel):
-    id: str
-    url: HttpUrl
+class VideoInfo(BaseModel):
     title: str
+    duration: Optional[int] = None
+    uploader: Optional[str] = None
+    platform: Optional[str] = None
+    view_count: Optional[int] = None
+    upload_date: Optional[str] = None
 
-    status: TaskStatus = TaskStatus.PENDING
-    progress: float = 0.0
-    file_path: Path | None = None
-    error: str | None = None
-
-
-# 簡單的記憶體資料庫 - 適合學習和原型開發
-# 在真實專案中，你可能會想要使用 SQLite 或其他資料庫
-downloads_db: dict[str, TaskInfo] = {}
